@@ -30,7 +30,7 @@ if ! grep -q __STDC_VERSION__ include/linux/types.h; then
 	perl -0pi -e 's|enum \{\n\tfalse\t= 0,\n\ttrue\t= 1\n\};|#if __STDC_VERSION__ < 202311L\nenum {\n\tfalse\t= 0,\n\ttrue\t= 1\n};\n#endif|' include/linux/stddef.h
 	perl -0pi -e 's|typedef _Bool\t\t\tbool;|#if __STDC_VERSION__ < 202311L\ntypedef _Bool\t\t\tbool;\n#endif|' include/linux/types.h
 	sed -i 's|^export REALMODE_CFLAGS|REALMODE_CFLAGS += -std=gnu11\nexport REALMODE_CFLAGS|' arch/x86/Makefile
-	sed -i 's|^HOSTCFLAGS_extract-cert.o = .*|HOSTCFLAGS_extract-cert.o = -DOPENSSL_ENGINE_STUBS $(shell pkg-config --cflags libcrypto 2> /dev/null)|' certs/Makefile
+	sed -i 's|^HOSTCFLAGS_extract-cert.o = |HOSTCFLAGS_extract-cert.o = -DOPENSSL_ENGINE_STUBS |' certs/Makefile
 fi
 
 if [ -n "${FIX_COMMIT:-}" ]; then
