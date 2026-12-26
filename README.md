@@ -1,64 +1,69 @@
-# cve-lab-template — one lab per day, not per week
+# CVE-2026-53362 — IPv6 fraggap out-of-bounds write (`__ip6_append_data`)
 
-Aurora proved the shape. This directory is that shape stripped to the parts you
-swap, so a new CVE lab starts from a green harness instead of an empty repo.
+`fraggap` bytes carried over from the previous skb are copied into a new skb's
+linear area that was sized without them, so the copy lands in `skb_shared_info`.
+Unprivileged: a UDP/IPv6 socket on loopback with `UDP_CORK` and two `splice()` calls.
 
-Copy, never clone-and-rename in place:
+Status: **trigger reproduced in the lab, KASAN report captured.** Not weaponised
+past the crash yet.
 
-    cp -r ~/kernel-portfolio/cve-lab-template ~/src/lab-<cve>
-    cd ~/src/lab-<cve> && git init -b main
+## Result
 
-## The eight things you write
+    $ MODE=poc ./lab/run.sh
+    PASS: matched skb_release_data|null-ptr-deref
 
-1. `lab/env.conf` — kernel version, the fix commit to revert, extra config.
-2. `poc.c` — the trigger. Assert mode, exit 0 only on the corrupted state.
-3. `docs/kasan-trace.txt` — captured, verbatim.
-4. `docs/root-cause.md` — vulnerable hunk, mechanism, call path, fixed hunk.
-5. `docs/<cve>-run.txt` — the graded run: uid 1000 -> euid 0.
-6. `README.md` — result table, 3-command quickstart, attribution, limitations.
-7. `.github/workflows/lab.yml` — already wired to the two jobs.
-8. `docs/writeup.md` — the narrative, then post it and link it.
+    DBG new_skb copy=-15 len=20 fraggap=15 paged=1 pagedlen=35 datalen=35
+        skb_len=1287 maxfraglen=1272 mtu=1287 cork=955
+    BUG: KASAN: null-ptr-deref in skb_release_data+0x239/0x370
+    Read of size 8 at address 0000000000000008
 
-Everything else here (kernel.sh, rootfs.sh, run.sh, dropuid.c, minconfig) is carried
-over unchanged.
+Full report: `docs/kasan-trace.txt`. Analysis: `docs/root-cause.md`.
 
-## Choosing a target
+The `DBG` line is instrumentation that `lab/kernel.sh` adds at the vulnerable
+site, so the run is graded on the accounting, not on which pointer the corruption
+happens to break.
 
-Good lab CVEs are reachable without hardware, from a user namespace or an
-unprivileged socket, and have a one- or two-line fix. The CVE record lists the fixed
-releases: pick a base about five patch-levels below one of them and the bug is
-already there. Only revert a fix when you want a base at or above it.
+## Bug
 
-From the 2026 crop, in order: ipv6 fraggap accounting, reuseport cBPF lifetime,
-eventpoll UAF, nftables catchall, sockmap/sk_socket, ebtables ARP rewrite,
-ip6t_rpfilter, ESP shared-frag decrypt, bonding broadcast, io_uring waitid.
+     alloclen = fragheaderlen + transhdrlen;
+     pagedlen = datalen - transhdrlen;      /* fraggap not subtracted */
 
-Bad targets: anything needing a real NIC, a filesystem image, or a fix that is a
-500-line rewrite where the revert will not apply.
+Fixed in `736b380e28d0` by adding `+ fraggap` to `alloclen` and subtracting it
+from `pagedlen`. Affected from 6.0; fixed in 6.1.177, 6.6.144, 6.12.95, 6.18.38,
+7.1.3.
 
-## Order of work, and why
+## Lab
 
-    lab/kernel.sh          # build the vulnerable kernel, KASAN on (must FAIL stock)
-    lab/run.sh MODE=poc    # get the splat first — no splat, no lab
-    docs/kasan-trace.txt   # capture it verbatim
-    docs/root-cause.md     # then explain it; writing this finds your own gaps
-    poc assert mode        # make the crash a pass/fail
-    lab/plain.sh           # no-KASAN kernel
-    MODE=exploit           # weaponise, graded on uid 1000 -> euid 0
-    README, writeup, push
+    ./lab/kernel.sh            # 6.12.90, KASAN — below the fix, no revert needed
+    ./lab/rootfs.sh
+    MODE=poc ./lab/run.sh      # PASS on the accounting line + release fault
 
-Do not write the writeup before the splat: the splat decides what the lab is about.
+Geometry: `IPV6_MTU` 1287 with a 312-byte type-4 routing header gives `maxfraglen`
+1272; a 927-byte first splice builds a 1287-byte skb (15 past the limit) and a
+20-byte second splice computes `fraggap = 15`, `copy = -15`.
+`IPV6_PMTUDISC_OMIT` keeps the second splice from dying with `EMSGSIZE`.
 
-## Grading, before you call it done
+## Verified on
 
-- `MODE=poc` PASS on the reverted kernel and FAIL on stock — a lab that passes on a
-  patched kernel proves nothing.
-- `MODE=exploit` PASS, or a documented reason it stays KASAN-only.
-- Attribution present (upstream author, fix commit, kernelCTF if used).
-- CI green on both jobs.
+| kernel | result |
+|---|---|
+| 6.12.90 (vulnerable) | PASS — `copy=-15`, `skb_release_data` fault |
+| 6.12.95+ (fixed) | not run yet — must FAIL |
 
-## Config traps
+## Limits
 
-`CONFIG_USER_NS` for anything that unshares, `CONFIG_CHECKPOINT_RESTORE` for
-`MSG_COPY` reads, plus the subsystem's own options. Kernel 6.x/7.x trees also build
-with gcc 16 only after the C23 guards in `lab/kernel.sh` — keep them.
+- No grooming, so `frags[0]` is stale garbage and the kernel faults on release.
+  With a planted `skb_frag_t` the same write is an unmatched page put, which is
+  the real primitive; that is the next step, not something this repo claims.
+- Loopback only.
+- Kernel prints one `DBG` line per new skb (lab instrumentation, not upstream).
+
+## Attribution
+
+Geometry and the exploitation direction: kernelCTF writeup for
+`CVE-2026-53362_lts` (google/security-research). Lab, instrumentation and assert:
+this repository.
+
+## License
+
+GPL-2.0-only.

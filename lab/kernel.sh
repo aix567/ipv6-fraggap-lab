@@ -40,6 +40,12 @@ else
 	echo "no FIX_COMMIT: relying on VER=$VER being below the fixed release"
 fi
 
+# lab instrumentation: print the accounting at the vulnerable site so a run is
+# graded on the values, not only on whatever the corruption happens to break
+if ! grep -q 'DBG new_skb' net/ipv6/ip6_output.c; then
+	sed -i '/copy = datalen - transhdrlen - fraggap - pagedlen;/a\			pr_info("DBG new_skb copy=%d len=%zu fraggap=%u paged=%d pagedlen=%u datalen=%u skb_len=%u maxfraglen=%u mtu=%u cork=%u\\n", copy, length, fraggap, paged, pagedlen, datalen, skb ? skb->len : 0, maxfraglen, mtu, cork->length);' net/ipv6/ip6_output.c
+fi
+
 if [ ! -f .config ]; then
 	make -s defconfig
 	# shellcheck disable=SC2086

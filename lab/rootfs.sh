@@ -21,7 +21,7 @@ done
 rm -rf "$ROOT"
 mkdir -p "$ROOT"/{bin,sbin,proc,sys,dev,tmp,usr/bin,test,etc}
 cp "$BB" "$ROOT/bin/busybox"
-for a in sh mount umount mdev dmesg poweroff sleep cat grep echo su id ls tr sed cut;
+for a in sh mount umount mdev dmesg poweroff sleep cat grep echo su id ls tr sed cut chmod chown ifconfig;
 do ln -sf /bin/busybox "$ROOT/bin/$a"; done
 cp "$BB" "$ROOT/usr/bin/mount"          # gets clobbered with a setuid shell
 chmod 4755 "$ROOT/usr/bin/mount"        # the suid bit is inherited by the overwrite
@@ -41,6 +41,7 @@ mount -t devtmpfs dev /dev 2>/dev/null
 mount -t proc proc /proc 2>/dev/null
 mount -t sysfs sys /sys 2>/dev/null
 chown 0:0 /usr/bin/mount; chmod 4755 /usr/bin/mount   # cpio as non-root keeps uid 1000
+ifconfig lo up 2>/dev/null; sleep 1                # ::1 comes up with lo
 echo 7 > /proc/sys/kernel/printk
 MODE=$(tr ' ' '\n' < /proc/cmdline | grep -o 'labmode=.*' | cut -d= -f2)
 MODE=${MODE:-poc}

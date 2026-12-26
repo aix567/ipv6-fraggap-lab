@@ -1,0 +1,58 @@
+CVE-2026-53362 - fraggap OOB, reproduced by lab/ (instrumented kernel)
+kernel: 6.12.90 (fix absent; fixed in 6.12.95), KASAN, -smp 2
+the DBG line is temporary instrumentation in __ip6_append_data()
+poc: maxfraglen 1272, first skb 1287, second splice 20 -> fraggap 15, copy=-15
+
+DBG new_skb copy=-15 len=20 fraggap=15 paged=1 pagedlen=35 datalen=35 skb_len=1287 maxfraglen=1272 mtu=1287 cork=955
+==================================================================
+BUG: KASAN: null-ptr-deref in skb_release_data+0x239/0x370
+Read of size 8 at addr 0000000000000008 by task poc/73
+
+CPU: 1 UID: 0 PID: 73 Comm: poc Not tainted 6.12.90 #2
+Hardware name: QEMU Standard PC (i440FX + PIIX, 1996), BIOS 1.17.0-17.fc45 06/10/2025
+Call Trace:
+ <TASK>
+ dump_stack_lvl+0x4d/0x70
+ kasan_report+0xe4/0x110
+ ? skb_release_data+0x239/0x370
+ skb_release_data+0x239/0x370
+ sk_skb_reason_drop+0x96/0x250
+ ? __pfx_ip_generic_getfrag+0x10/0x10
+ __ip6_flush_pending_frames+0x124/0x170
+ udpv6_sendmsg+0x131c/0x1530
+ ? unwind_next_frame+0xba1/0xeb0
+ ? __pfx_ip_generic_getfrag+0x10/0x10
+ ? __pfx_udpv6_sendmsg+0x10/0x10
+ ? __rmqueue_pcplist+0x115/0xea0
+ ? kernel_text_address+0x94/0xf0
+ ? _raw_spin_lock_irqsave+0x85/0xe0
+ ? __pfx___rmqueue_pcplist+0x10/0x10
+ ? _raw_spin_trylock+0x96/0xf0
+ ? __orc_find+0x7b/0xe0
+ ? stack_access_ok+0x36/0xf0
+ ? inet_send_prepare+0x1b/0x160
+ ? sock_sendmsg+0x1ea/0x250
+ sock_sendmsg+0x1ea/0x250
+ ? __pfx_inet6_sendmsg+0x10/0x10
+ ? __pfx_sock_sendmsg+0x10/0x10
+ ? __pfx_mutex_lock+0x10/0x10
+ splice_to_socket+0x662/0x7f0
+ ? __pfx_splice_to_socket+0x10/0x10
+ ? __rcu_read_unlock+0x2e/0x50
+ ? avc_has_perm+0x113/0x2c0
+ ? inode_security+0x5e/0x90
+ ? selinux_file_permission+0x110/0x220
+ do_splice+0x4eb/0xd60
+ ? vfs_write+0x1ef/0x7a0
+ ? __pfx_do_splice+0x10/0x10
+ ? __pfx_pipe_clear_nowait+0x10/0x10
+ ? alloc_fd+0x11d/0x270
+ __do_splice+0x270/0x2a0
+ ? __pfx___do_splice+0x10/0x10
+ ? fdget+0xaa/0x230
+ __x64_sys_splice+0x101/0x1a0
+ do_syscall_64+0x9e/0x1c0
+ entry_SYSCALL_64_after_hwframe+0x77/0x7f
+RIP: 0033:0x44deb7
+Code: f9 08 74 43 ba 04 00 00 00 48 c7 c0 f0 ff ff ff 64 89 10 48 c7 c2 ff ff ff ff c9 48 89 d0 c3 0f 1f 40 00 b8 13 01 00 00 0f 05 <48> 89 c2 48 3d 00 f0 ff ff 77 0e c9 48 89 d0 c3 66 0f 1f 84 00 00
+RSP: 002b:00007ffd96960090 EFLAGS: 00000202 ORIG_RAX: 0000000000000113
